@@ -1,0 +1,38 @@
+name: Docker build and smoke test
+
+on:
+  push:
+    branches: [main]
+    paths: ["ai_assistant/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t ehospital-ai ./ai_assistant
+
+      - name: Smoke test the container
+        run: |
+          docker run -d --name app -p 8080:8080 -e GEMINI_API_KEY=dummy ehospital-ai
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8080/_stcore/health && exit 0
+            sleep 2
+          done
+          docker logs app
+          exit 1
+
+      - name: Push to GitHub Container Registry
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          IMAGE=ghcr.io/${{ github.repository_owner }}/ehospital-ai
+          docker tag ehospital-ai $IMAGE:latest
+          docker tag ehospital-ai $IMAGE:${{ github.sha }}
+          docker push $IMAGE --all-tags
